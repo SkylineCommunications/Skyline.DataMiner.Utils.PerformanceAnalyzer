@@ -113,11 +113,8 @@
 		public bool IncludeDate { get; set; } = false;
 
 		/// <summary>
-		/// Gets or sets the maximum size of a single log file in megabytes. Defaults to <see cref="DefaultMaxFileSizeMB"/>.
-		/// When appending a collection would exceed this size, the full file is renamed to <c>name_BAK.json</c>
-		/// (or <c>name_BAK_BAK.json</c>, ... if that backup already exists) and the collection is written to a new <c>name.json</c>.
-		/// A collection is never split over multiple files.
-		/// Set to 0 or less to disable the limit.
+		/// Gets or sets the maximum log file size in MB (default 100). When exceeded, the file is renamed with a <c>_BAK</c> suffix
+		/// and logging continues in a new file. Set to 0 or less to disable.
 		/// </summary>
 		public int MaxFileSizeMB { get; set; } = DefaultMaxFileSizeMB;
 
