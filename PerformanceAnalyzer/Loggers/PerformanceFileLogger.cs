@@ -196,9 +196,10 @@
 			LogFiles.ForEach(logFile => Store(data, logFile));
 		}
 
-		private static string GetBackupFilePath(string directory, string baseFileName)
+		private static string GetBackupFilePath(string fullPath)
 		{
-			string backupFileName = baseFileName + BackupSuffix;
+			string directory = Path.GetDirectoryName(fullPath);
+			string backupFileName = Path.GetFileNameWithoutExtension(fullPath) + BackupSuffix;
 
 			while (File.Exists(Path.Combine(directory, backupFileName + FileExtension)))
 			{
@@ -208,10 +209,49 @@
 			return Path.Combine(directory, backupFileName + FileExtension);
 		}
 
+		private static void AppendToFile(string fullPath, string serializedLog)
+		{
+			bool isNewFile = !File.Exists(fullPath);
+
+			using (var fileStream = new FileStream(fullPath, FileMode.OpenOrCreate))
+			{
+				fileStream.Position = GetStartPosition(fileStream);
+
+				using (var writer = new StreamWriter(fileStream))
+				{
+					string prefix = fileStream.Position == 0 ? "[" : ",";
+					string postfix = "]";
+
+					if (serializedLog != null)
+					{
+						writer.Write(prefix + serializedLog + postfix);
+					}
+				}
+			}
+
+			if (isNewFile)
+			{
+				// Windows file system tunneling can give a file re-created shortly after a rename the creation time of the renamed file.
+				File.SetCreationTime(fullPath, DateTime.Now);
+			}
+		}
+
 		private void Store(List<PerformanceData> data, LogFileInfo logFileInfo)
 		{
 			Directory.CreateDirectory(logFileInfo.FilePath);
 
+			string serializedLog = SerializeLog(data);
+			string fullPath = Path.Combine(logFileInfo.FilePath, BuildBaseFileName(logFileInfo) + FileExtension);
+
+			lock (FileLock)
+			{
+				RollOverIfNeeded(fullPath, serializedLog);
+				AppendToFile(fullPath, serializedLog);
+			}
+		}
+
+		private string SerializeLog(List<PerformanceData> data)
+		{
 			var performanceLog = new PerformanceLog
 			{
 				Id = id,
@@ -221,55 +261,24 @@
 				Metadata = metadata
 			};
 
-			string serializedLog = performanceLog.Any ? JsonConvert.SerializeObject(performanceLog, JsonSerializerSettings) : null;
-
-			// Prefix ('[' or ',') and postfix (']') are one byte each.
-			long requiredBytes = serializedLog == null ? 0 : Encoding.UTF8.GetByteCount(serializedLog) + 2;
-
-			string baseFileName = BuildBaseFileName(logFileInfo);
-
-			string fullPath = Path.Combine(logFileInfo.FilePath, baseFileName + FileExtension);
-
-			lock (FileLock)
-			{
-				var fileInfo = new FileInfo(fullPath);
-				if (fileInfo.Exists && ShouldRollOver(fileInfo.Length, requiredBytes))
-				{
-					File.Move(fullPath, GetBackupFilePath(logFileInfo.FilePath, baseFileName));
-				}
-
-				bool isNewFile = !File.Exists(fullPath);
-
-				using (var fileStream = new FileStream(fullPath, FileMode.OpenOrCreate))
-				{
-					fileStream.Position = GetStartPosition(fileStream);
-
-					using (var writer = new StreamWriter(fileStream))
-					{
-						string prefix = fileStream.Position == 0 ? "[" : ",";
-						string postfix = "]";
-
-						if (serializedLog != null)
-						{
-							writer.Write(prefix + serializedLog + postfix);
-						}
-					}
-				}
-
-				if (isNewFile)
-				{
-					// Windows file system tunneling can give a file re-created shortly after a rename the creation time of the renamed file.
-					File.SetCreationTime(fullPath, DateTime.Now);
-				}
-			}
+			return performanceLog.Any ? JsonConvert.SerializeObject(performanceLog, JsonSerializerSettings) : null;
 		}
 
-		private bool ShouldRollOver(long currentFileSize, long requiredBytes)
+		private void RollOverIfNeeded(string fullPath, string serializedLog)
 		{
-			return MaxFileSizeMB > 0
-				&& requiredBytes > 0
-				&& currentFileSize > 0
-				&& currentFileSize + requiredBytes > MaxFileSizeMB * BytesPerMB;
+			var fileInfo = new FileInfo(fullPath);
+			if (serializedLog == null || MaxFileSizeMB <= 0 || !fileInfo.Exists || fileInfo.Length == 0)
+			{
+				return;
+			}
+
+			// Prefix ('[' or ',') and postfix (']') are one byte each.
+			long requiredBytes = Encoding.UTF8.GetByteCount(serializedLog) + 2;
+
+			if (fileInfo.Length + requiredBytes > MaxFileSizeMB * BytesPerMB)
+			{
+				File.Move(fullPath, GetBackupFilePath(fullPath));
+			}
 		}
 
 		private string BuildBaseFileName(LogFileInfo logFileInfo)
