@@ -233,6 +233,69 @@
 		}
 
 		[TestMethod]
+		public void PerformanceFileLogger_Report_RenamesFullFileToBackupWhenMaxFileSizeIsExceeded()
+		{
+			// Arrange
+			var logFileInfo = new LogFileInfo("test_log", testDirectory);
+
+			// Act
+			for (int i = 0; i < 3; i++)
+			{
+				var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeBytes = 300 };
+				logger.Report(CreatePerformanceData());
+			}
+
+			// Assert
+			var fileNames = Directory.GetFiles(testDirectory).Select(Path.GetFileName).OrderBy(x => x).ToArray();
+			CollectionAssert.AreEqual(new[] { "test_log.json", "test_log_BAK.json", "test_log_BAK_BAK.json" }, fileNames);
+
+			foreach (string fileName in fileNames)
+			{
+				string fileContent = File.ReadAllText(Path.Combine(testDirectory, fileName));
+				Assert.IsTrue(fileContent.StartsWith("[{") && fileContent.EndsWith("}]"));
+				Assert.AreEqual(1, Regex.Matches(fileContent, @"""Name"":""Collection1""").Count);
+			}
+		}
+
+		[TestMethod]
+		public void PerformanceFileLogger_Report_AppendsToFileWhileBelowMaxFileSize()
+		{
+			// Arrange
+			var logFileInfo = new LogFileInfo("test_log", testDirectory);
+
+			// Act
+			for (int i = 0; i < 2; i++)
+			{
+				var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeBytes = 10_000 };
+				logger.Report(CreatePerformanceData());
+			}
+
+			// Assert
+			var files = Directory.GetFiles(testDirectory);
+			Assert.AreEqual(1, files.Length);
+			Assert.AreEqual(2, Regex.Matches(File.ReadAllText(files[0]), @"""Name"":""Collection1""").Count);
+		}
+
+		[TestMethod]
+		public void PerformanceFileLogger_Report_DoesNotRollOverWhenMaxFileSizeIsDisabled()
+		{
+			// Arrange
+			var logFileInfo = new LogFileInfo("test_log", testDirectory);
+
+			// Act
+			for (int i = 0; i < 3; i++)
+			{
+				var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeBytes = 0 };
+				logger.Report(CreatePerformanceData());
+			}
+
+			// Assert
+			var files = Directory.GetFiles(testDirectory);
+			Assert.AreEqual(1, files.Length);
+			Assert.AreEqual(3, Regex.Matches(File.ReadAllText(files[0]), @"""Name"":""Collection1""").Count);
+		}
+
+		[TestMethod]
 		[ExpectedException(typeof(InvalidOperationException))]
 		public void PerformanceFileLogger_ThrowsInvalidOperationException_WhenLogFilesAreNotDefined()
 		{
@@ -360,6 +423,20 @@
 
 			// Assert
 			Assert.IsFalse(log.Any);
+		}
+
+		private static List<PerformanceData> CreatePerformanceData()
+		{
+			return new List<PerformanceData>
+			{
+				new PerformanceData
+				{
+					ClassName = "Program",
+					MethodName = "Main",
+					StartTime = new DateTime(2024, 12, 12, 14, 15, 22, DateTimeKind.Utc),
+					ExecutionTime = new TimeSpan(1_000_000),
+				},
+			};
 		}
 	}
 }

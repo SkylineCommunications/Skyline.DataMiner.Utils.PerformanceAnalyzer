@@ -16,7 +16,14 @@
 	/// </summary>
 	public class PerformanceFileLogger : IPerformanceLogger
 	{
+		/// <summary>
+		/// Default maximum size of a single log file in bytes (100 MB).
+		/// </summary>
+		public const long DefaultMaxFileSizeBytes = 100L * 1024 * 1024;
+
 		private const string DirectoryPath = @"C:\Skyline_Data\PerformanceAnalyzer";
+		private const string FileExtension = ".json";
+		private const string BackupSuffix = "_BAK";
 
 		private static readonly object FileLock = new object();
 		private static readonly JsonSerializerSettings JsonSerializerSettings = new JsonSerializerSettings
@@ -105,6 +112,15 @@
 		public bool IncludeDate { get; set; } = false;
 
 		/// <summary>
+		/// Gets or sets the maximum size of a single log file in bytes. Defaults to <see cref="DefaultMaxFileSizeBytes"/>.
+		/// When appending a collection would exceed this size, the full file is renamed to <c>name_BAK.json</c>
+		/// (or <c>name_BAK_BAK.json</c>, ... if that backup already exists) and the collection is written to a new <c>name.json</c>.
+		/// A collection is never split over multiple files.
+		/// Set to 0 or less to disable the limit.
+		/// </summary>
+		public long MaxFileSizeBytes { get; set; } = DefaultMaxFileSizeBytes;
+
+		/// <summary>
 		/// Logs specified data in to files.
 		/// </summary>
 		/// <param name="data">List of performance metrics to log.</param>
@@ -182,15 +198,50 @@
 			LogFiles.ForEach(logFile => Store(data, logFile));
 		}
 
+		private static string GetBackupFilePath(string directory, string baseFileName)
+		{
+			string backupFileName = baseFileName + BackupSuffix;
+
+			while (File.Exists(Path.Combine(directory, backupFileName + FileExtension)))
+			{
+				backupFileName += BackupSuffix;
+			}
+
+			return Path.Combine(directory, backupFileName + FileExtension);
+		}
+
 		private void Store(List<PerformanceData> data, LogFileInfo logFileInfo)
 		{
 			Directory.CreateDirectory(logFileInfo.FilePath);
 
-			string fileName = BuildFileName(logFileInfo);
-			string fullPath = Path.Combine(logFileInfo.FilePath, fileName);
+			var performanceLog = new PerformanceLog
+			{
+				Id = id,
+				Name = name,
+				StartTime = startTime,
+				Data = data.Where(d => d != null).ToList(),
+				Metadata = metadata
+			};
+
+			string serializedLog = performanceLog.Any ? JsonConvert.SerializeObject(performanceLog, JsonSerializerSettings) : null;
+
+			// Prefix ('[' or ',') and postfix (']') are one byte each.
+			long requiredBytes = serializedLog == null ? 0 : Encoding.UTF8.GetByteCount(serializedLog) + 2;
+
+			string baseFileName = BuildBaseFileName(logFileInfo);
+
+			string fullPath = Path.Combine(logFileInfo.FilePath, baseFileName + FileExtension);
 
 			lock (FileLock)
 			{
+				var fileInfo = new FileInfo(fullPath);
+				if (fileInfo.Exists && ShouldRollOver(fileInfo.Length, requiredBytes))
+				{
+					File.Move(fullPath, GetBackupFilePath(logFileInfo.FilePath, baseFileName));
+				}
+
+				bool isNewFile = !File.Exists(fullPath);
+
 				using (var fileStream = new FileStream(fullPath, FileMode.OpenOrCreate))
 				{
 					fileStream.Position = GetStartPosition(fileStream);
@@ -200,25 +251,30 @@
 						string prefix = fileStream.Position == 0 ? "[" : ",";
 						string postfix = "]";
 
-						var performanceLog = new PerformanceLog
+						if (serializedLog != null)
 						{
-							Id = id,
-							Name = name,
-							StartTime = startTime,
-							Data = data.Where(d => d != null).ToList(),
-							Metadata = metadata
-						};
-
-						if (performanceLog.Any)
-						{
-							writer.Write(prefix + JsonConvert.SerializeObject(performanceLog, JsonSerializerSettings) + postfix);
+							writer.Write(prefix + serializedLog + postfix);
 						}
 					}
+				}
+
+				if (isNewFile)
+				{
+					// Windows file system tunneling can give a file re-created shortly after a rename the creation time of the renamed file.
+					File.SetCreationTime(fullPath, DateTime.Now);
 				}
 			}
 		}
 
-		private string BuildFileName(LogFileInfo logFileInfo)
+		private bool ShouldRollOver(long currentFileSize, long requiredBytes)
+		{
+			return MaxFileSizeBytes > 0
+				&& requiredBytes > 0
+				&& currentFileSize > 0
+				&& currentFileSize + requiredBytes > MaxFileSizeBytes;
+		}
+
+		private string BuildBaseFileName(LogFileInfo logFileInfo)
 		{
 			var sb = new StringBuilder();
 
@@ -227,7 +283,7 @@
 				sb.Append($"{DateTime.UtcNow:yyyy-MM-dd hh-mm-ss.fff}_");
 			}
 
-			sb.Append($"{logFileInfo.FileName}.json");
+			sb.Append(logFileInfo.FileName);
 
 			return sb.ToString();
 		}
