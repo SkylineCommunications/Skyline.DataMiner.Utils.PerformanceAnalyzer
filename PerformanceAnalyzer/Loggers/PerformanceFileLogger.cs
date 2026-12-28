@@ -17,10 +17,11 @@
 	public class PerformanceFileLogger : IPerformanceLogger
 	{
 		/// <summary>
-		/// Default maximum size of a single log file in bytes (100 MB).
+		/// Default maximum size of a single log file in megabytes.
 		/// </summary>
-		public const long DefaultMaxFileSizeBytes = 100L * 1024 * 1024;
+		public const int DefaultMaxFileSizeMB = 100;
 
+		private const long BytesPerMB = 1024 * 1024;
 		private const string DirectoryPath = @"C:\Skyline_Data\PerformanceAnalyzer";
 		private const string FileExtension = ".json";
 		private const string BackupSuffix = "_BAK";
@@ -112,13 +113,13 @@
 		public bool IncludeDate { get; set; } = false;
 
 		/// <summary>
-		/// Gets or sets the maximum size of a single log file in bytes. Defaults to <see cref="DefaultMaxFileSizeBytes"/>.
+		/// Gets or sets the maximum size of a single log file in megabytes. Defaults to <see cref="DefaultMaxFileSizeMB"/>.
 		/// When appending a collection would exceed this size, the full file is renamed to <c>name_BAK.json</c>
 		/// (or <c>name_BAK_BAK.json</c>, ... if that backup already exists) and the collection is written to a new <c>name.json</c>.
 		/// A collection is never split over multiple files.
 		/// Set to 0 or less to disable the limit.
 		/// </summary>
-		public long MaxFileSizeBytes { get; set; } = DefaultMaxFileSizeBytes;
+		public int MaxFileSizeMB { get; set; } = DefaultMaxFileSizeMB;
 
 		/// <summary>
 		/// Logs specified data in to files.
@@ -268,10 +269,10 @@
 
 		private bool ShouldRollOver(long currentFileSize, long requiredBytes)
 		{
-			return MaxFileSizeBytes > 0
+			return MaxFileSizeMB > 0
 				&& requiredBytes > 0
 				&& currentFileSize > 0
-				&& currentFileSize + requiredBytes > MaxFileSizeBytes;
+				&& currentFileSize + requiredBytes > MaxFileSizeMB * BytesPerMB;
 		}
 
 		private string BuildBaseFileName(LogFileInfo logFileInfo)

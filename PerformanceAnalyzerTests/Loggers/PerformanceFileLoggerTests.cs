@@ -237,24 +237,25 @@
 		{
 			// Arrange
 			var logFileInfo = new LogFileInfo("test_log", testDirectory);
+			string fullFileContent = @"[{""Name"":""Old"",""Padding"":""" + new string('x', 1024 * 1024) + @"""}]";
+			File.WriteAllText(Path.Combine(testDirectory, "test_log.json"), fullFileContent);
+			File.WriteAllText(Path.Combine(testDirectory, "test_log_BAK.json"), fullFileContent);
+
+			var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeMB = 1 };
 
 			// Act
-			for (int i = 0; i < 3; i++)
-			{
-				var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeBytes = 300 };
-				logger.Report(CreatePerformanceData());
-			}
+			logger.Report(CreatePerformanceData());
 
 			// Assert
 			var fileNames = Directory.GetFiles(testDirectory).Select(Path.GetFileName).OrderBy(x => x).ToArray();
 			CollectionAssert.AreEqual(new[] { "test_log.json", "test_log_BAK.json", "test_log_BAK_BAK.json" }, fileNames);
 
-			foreach (string fileName in fileNames)
-			{
-				string fileContent = File.ReadAllText(Path.Combine(testDirectory, fileName));
-				Assert.IsTrue(fileContent.StartsWith("[{") && fileContent.EndsWith("}]"));
-				Assert.AreEqual(1, Regex.Matches(fileContent, @"""Name"":""Collection1""").Count);
-			}
+			Assert.AreEqual(fullFileContent, File.ReadAllText(Path.Combine(testDirectory, "test_log_BAK_BAK.json")));
+
+			string newFileContent = File.ReadAllText(Path.Combine(testDirectory, "test_log.json"));
+			Assert.IsTrue(newFileContent.StartsWith("[{") && newFileContent.EndsWith("}]"));
+			Assert.IsTrue(newFileContent.Contains(@"""Name"":""Collection1"""));
+			Assert.IsFalse(newFileContent.Contains(@"""Name"":""Old"""));
 		}
 
 		[TestMethod]
@@ -266,7 +267,7 @@
 			// Act
 			for (int i = 0; i < 2; i++)
 			{
-				var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeBytes = 10_000 };
+				var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeMB = 1 };
 				logger.Report(CreatePerformanceData());
 			}
 
@@ -281,18 +282,20 @@
 		{
 			// Arrange
 			var logFileInfo = new LogFileInfo("test_log", testDirectory);
+			File.WriteAllText(Path.Combine(testDirectory, "test_log.json"), @"[{""Name"":""Old"",""Padding"":""" + new string('x', 1024 * 1024) + @"""}]");
+
+			var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeMB = 0 };
 
 			// Act
-			for (int i = 0; i < 3; i++)
-			{
-				var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeBytes = 0 };
-				logger.Report(CreatePerformanceData());
-			}
+			logger.Report(CreatePerformanceData());
 
 			// Assert
 			var files = Directory.GetFiles(testDirectory);
 			Assert.AreEqual(1, files.Length);
-			Assert.AreEqual(3, Regex.Matches(File.ReadAllText(files[0]), @"""Name"":""Collection1""").Count);
+
+			string fileContent = File.ReadAllText(files[0]);
+			Assert.IsTrue(fileContent.Contains(@"""Name"":""Old"""));
+			Assert.IsTrue(fileContent.Contains(@"""Name"":""Collection1"""));
 		}
 
 		[TestMethod]
