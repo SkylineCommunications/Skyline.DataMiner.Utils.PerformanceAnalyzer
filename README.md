@@ -56,6 +56,8 @@ The library exposes the following interfaces:
 
 ```PerformanceFileLogger``` is default implementation of the ```IPerformanceLogger``` interface which logs to file(s). By default, the file location is *C:\Skyline_Data\PerformanceLogger* but this can be overwritten in the constructor. In cases where file(s) to log to don't already exist, they will be created, otherwise, new metrics will be appended to the existing ones, resulting in a JSON array. ```PerformanceFileLogger``` defines metadata on the collector level. It is also possible to include date and time in the file name by setting ```IncludeDate``` to ```true```.
 
+To keep log files at a size the Performance Analyzer app can load, ```PerformanceFileLogger``` limits the size of each file through ```MaxFileSizeMB``` (100 MB by default). When appending a collection would exceed this limit, the full file is renamed to *file_name_BAK.json* (or *file_name_BAK_BAK.json*, and so on, if that backup already exists) and the collection is written to a new *file_name.json*. A collection is never split over multiple files, so every file remains a valid JSON array. Set ```MaxFileSizeMB``` to 0 or less to disable the limit. Older files can be removed with the Performance Analyzer Cleanup script.
+
 ```PerformanceData``` represents a model of the method performance metrics.
 
 The following properties are defined for ```PerformanceTracker```
@@ -68,6 +70,7 @@ The following properties are defined for ```PerformanceFileLogger```
  - ```Name``` of collection of method performance metrics
  - ```Metadata``` of the collection
  - ```IncludeDate``` whether to include the date in file names 
+ - ```MaxFileSizeMB``` maximum size of a single log file before it is renamed to a *_BAK* backup (100 MB by default, 0 or less disables the limit)
 
 The following properties are defined for ```PerformanceData```
  - ```ClassName``` - name of the class in which the method is defined

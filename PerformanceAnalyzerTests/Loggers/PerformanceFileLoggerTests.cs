@@ -233,6 +233,123 @@
 		}
 
 		[TestMethod]
+		public void PerformanceFileLogger_Report_RenamesFullFileToBackupWhenMaxFileSizeIsExceeded()
+		{
+			// Arrange
+			string expectedFilePath = Path.Combine(testDirectory, "test_log.json");
+			string existingBackupFilePath = Path.Combine(testDirectory, "test_log_BAK.json");
+			string expectedBackupFilePath = Path.Combine(testDirectory, "test_log_BAK_BAK.json");
+
+			string padding = new string('x', 1024 * 1024);
+			string existingDataInFile = @"[{""Name"":""Old"",""Padding"":""" + padding + @"""}]";
+
+			File.WriteAllText(expectedFilePath, existingDataInFile);
+			File.WriteAllText(existingBackupFilePath, existingDataInFile);
+
+			var logFileInfo = new LogFileInfo("test_log", testDirectory);
+			var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeMB = 1 };
+
+			var performanceData = new List<PerformanceData>
+			{
+				new PerformanceData
+				{
+					ClassName = "Program",
+					MethodName = "Main",
+					StartTime = new DateTime(2024, 12, 12, 14, 15, 22, DateTimeKind.Utc),
+					ExecutionTime = new TimeSpan(1_000_000),
+				},
+			};
+
+			// Act
+			logger.Report(performanceData);
+
+			// Assert
+			var files = Directory.GetFiles(testDirectory);
+			Assert.AreEqual(3, files.Length);
+			Assert.IsTrue(File.Exists(expectedBackupFilePath));
+
+			string backupFileContent = File.ReadAllText(expectedBackupFilePath);
+			Assert.AreEqual(existingDataInFile, backupFileContent);
+
+			string fileContent = File.ReadAllText(expectedFilePath);
+			Assert.IsTrue(fileContent.StartsWith("[{"));
+			Assert.IsTrue(fileContent.EndsWith("}]"));
+			Assert.IsTrue(fileContent.Contains(@"""Name"":""Collection1"""));
+			Assert.IsFalse(fileContent.Contains(@"""Name"":""Old"""));
+		}
+
+		[TestMethod]
+		public void PerformanceFileLogger_Report_AppendsToFileWhileBelowMaxFileSize()
+		{
+			// Arrange
+			string expectedFilePath = Path.Combine(testDirectory, "test_log.json");
+			var logFileInfo = new LogFileInfo("test_log", testDirectory);
+
+			var performanceData = new List<PerformanceData>
+			{
+				new PerformanceData
+				{
+					ClassName = "Program",
+					MethodName = "Main",
+					StartTime = new DateTime(2024, 12, 12, 14, 15, 22, DateTimeKind.Utc),
+					ExecutionTime = new TimeSpan(1_000_000),
+				},
+			};
+
+			// Act
+			for (int i = 0; i < 2; i++)
+			{
+				var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeMB = 1 };
+				logger.Report(performanceData);
+			}
+
+			// Assert
+			var files = Directory.GetFiles(testDirectory);
+			Assert.AreEqual(1, files.Length);
+
+			string fileContent = File.ReadAllText(expectedFilePath);
+			var collectionMatches = Regex.Matches(fileContent, @"""Name"":""Collection1""");
+			Assert.AreEqual(2, collectionMatches.Count);
+		}
+
+		[TestMethod]
+		public void PerformanceFileLogger_Report_DoesNotRollOverWhenMaxFileSizeIsDisabled()
+		{
+			// Arrange
+			string expectedFilePath = Path.Combine(testDirectory, "test_log.json");
+
+			string padding = new string('x', 1024 * 1024);
+			string existingDataInFile = @"[{""Name"":""Old"",""Padding"":""" + padding + @"""}]";
+
+			File.WriteAllText(expectedFilePath, existingDataInFile);
+
+			var logFileInfo = new LogFileInfo("test_log", testDirectory);
+			var logger = new PerformanceFileLogger("Collection1", logFileInfo) { MaxFileSizeMB = 0 };
+
+			var performanceData = new List<PerformanceData>
+			{
+				new PerformanceData
+				{
+					ClassName = "Program",
+					MethodName = "Main",
+					StartTime = new DateTime(2024, 12, 12, 14, 15, 22, DateTimeKind.Utc),
+					ExecutionTime = new TimeSpan(1_000_000),
+				},
+			};
+
+			// Act
+			logger.Report(performanceData);
+
+			// Assert
+			var files = Directory.GetFiles(testDirectory);
+			Assert.AreEqual(1, files.Length);
+
+			string fileContent = File.ReadAllText(expectedFilePath);
+			Assert.IsTrue(fileContent.Contains(@"""Name"":""Old"""));
+			Assert.IsTrue(fileContent.Contains(@"""Name"":""Collection1"""));
+		}
+
+		[TestMethod]
 		[ExpectedException(typeof(InvalidOperationException))]
 		public void PerformanceFileLogger_ThrowsInvalidOperationException_WhenLogFilesAreNotDefined()
 		{
